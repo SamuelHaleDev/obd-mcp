@@ -224,6 +224,8 @@ def list_adapters() -> dict[str, Any]:
     """Serial ports that might be an OBD adapter, plus the non-serial options."""
     ports = []
     for p in sorted(list_ports.comports(), key=lambda p: p.device):
+        if "Bluetooth-Incoming-Port" in p.device:
+            continue  # macOS system port, present on every Mac; never an adapter
         text = f"{p.description} {p.manufacturer or ''} {p.hwid}".lower()
         kind = "serial"
         if "bluetooth" in text or "bthenum" in text:

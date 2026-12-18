@@ -209,3 +209,20 @@ def test_baud_order_and_env(monkeypatch):
     monkeypatch.setenv("OBD_MCP_BAUDRATE", "fast")
     with pytest.raises(ObdError, match="OBD_MCP_BAUDRATE"):
         ObdSession().connect("sim")
+
+
+def test_macos_ports(monkeypatch):
+    from types import SimpleNamespace
+
+    from obd_mcp import session
+
+    def port(device, vid=None, desc="n/a"):
+        return SimpleNamespace(device=device, description=desc, manufacturer=None, product=None, hwid="n/a", vid=vid, pid=0x6015)
+
+    fake = [port("/dev/cu.Bluetooth-Incoming-Port"), port("/dev/cu.usbserial-D30ABCDE", vid=0x0403, desc="FT230X Basic UART")]
+    monkeypatch.setattr(session.list_ports, "comports", lambda: fake)
+    monkeypatch.delenv("OBD_MCP_PORT", raising=False)
+    listed = session.list_adapters()["serial_ports"]
+    assert [p["port"] for p in listed] == ["/dev/cu.usbserial-D30ABCDE"]
+    assert listed[0]["kind"] == "usb" and "FTDI" in listed[0]["hint"]
+    assert ObdSession.resolve_port(None) == "/dev/cu.usbserial-D30ABCDE"
