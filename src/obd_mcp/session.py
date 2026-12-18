@@ -18,14 +18,24 @@ from obd import OBDCommand, OBDStatus
 from obd.codes import DTC as DTC_TABLE
 from obd.decoders import dtc as decode_dtc_list
 from obd.decoders import pid as decode_pid_bitmap
+from obd.decoders import raw_string
+from obd.elm327 import ELM327
 from obd.protocols import ECU
 from serial.tools import list_ports
 
-from . import sim
+from . import profiles, sim
 
 sim.register()
 
 WIFI_DEFAULT = "192.168.0.10:35000"
+
+# Baud rates tried, in order, when none is given. python-OBD's own order
+# starts with the ELM327 defaults 38400 and 9600; 115200 is put first because
+# that is what STN-based USB adapters such as the Vgate vLinker FS ship at.
+BAUD_ORDER = [115200, 38400, 9600, 230400, 57600, 19200]
+ELM327._TRY_BAUDS = BAUD_ORDER
+
+FTDI_VID = 0x0403
 
 # Sensors read when the caller does not name any: the usual first look.
 DEFAULT_SENSORS = [
@@ -177,6 +187,10 @@ def _freeze_command(cmd: OBDCommand) -> OBDCommand:
 
 
 # Mode 0A is not in python-OBD; the reply has the same layout as mode 03.
+# STN chips (OBDLink, vLinker) answer "STI" with their firmware ID; a real
+# ELM327 or a clone answers "?". Either way it is harmless to ask.
+STN_ID = OBDCommand("STN_ID", "STN firmware ID", b"STI", 0, raw_string, ECU.UNKNOWN, False)
+
 PERMANENT_DTC = OBDCommand("GET_PERMANENT_DTC", "Get permanent DTCs", b"0A", 0, decode_dtc_list, ECU.ALL, False)
 
 
@@ -222,9 +236,16 @@ def list_adapters() -> dict[str, Any]:
                 "kind": kind,
                 "description": p.description,
                 "manufacturer": p.manufacturer,
+                "product": p.product,
                 "usb_id": f"{p.vid:04X}:{p.pid:04X}" if p.vid is not None else None,
             }
         )
+        if p.vid == FTDI_VID:
+            ports[-1]["hint"] = (
+                "FTDI USB-serial chip. The vLinker FS USB (generic profile, 115200 baud) and BMW "
+                "K+DCAN cables (bmw profile) both use one, so the chip alone does not say which "
+                "cable this is."
+            )
     return {
         "serial_ports": ports,
         "other_options": {
@@ -291,7 +312,24 @@ class ObdSession:
         baudrate: int | None = None,
         protocol: str | None = None,
         timeout: float = 0.5,
+        profile: str | None = None,
     ) -> dict[str, Any]:
+        try:
+            chosen = profiles.get(profile)
+        except KeyError:
+            raise ObdError(
+                f"Unknown profile {profile!r}. Available: " + ", ".join(profiles.PROFILES)
+            ) from None
+        if not chosen.implemented:
+            raise ObdError(
+                f"The '{chosen.name}' profile ({chosen.title}) is not implemented yet. No port was "
+                f"opened and nothing was sent. {chosen.notes[-1] if chosen.notes else ''}"
+            )
+        if baudrate is None and os.environ.get("OBD_MCP_BAUDRATE"):
+            try:
+                baudrate = int(os.environ["OBD_MCP_BAUDRATE"])
+            except ValueError:
+                raise ObdError("OBD_MCP_BAUDRATE must be a whole number such as 115200.") from None
         with self._lock:
             self.disconnect()
             target = self.resolve_port(port)
@@ -344,10 +382,14 @@ class ObdSession:
                 "status": status,
                 "hint": _STATUS_HELP.get(status, ""),
                 "port": self._port,
+                "profile": profiles.GENERIC.name,
             }
             if status != OBDStatus.NOT_CONNECTED:
                 out["adapter"] = _serialise(conn.query(obd.commands.ELM_VERSION, force=True).value)
                 out["battery_voltage"] = _serialise(conn.query(obd.commands.ELM_VOLTAGE, force=True).value)
+                stn = conn.query(STN_ID, force=True).value
+                if isinstance(stn, str) and stn.strip() and "?" not in stn:
+                    out["adapter_chip"] = stn.strip()
             if status == OBDStatus.CAR_CONNECTED:
                 out["protocol"] = {"id": conn.protocol_id(), "name": conn.protocol_name()}
                 out["supported_sensor_count"] = len(self._supported_sensors())

@@ -14,11 +14,16 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from . import profiles as _profiles
 from . import session as _session
 from .session import ObdError, ObdSession
 
 INSTRUCTIONS = """\
 Reads live data and diagnostic trouble codes from a car through an ELM327 OBD-II adapter.
+
+Two connection profiles exist (see list_profiles): "generic" (any OBD-II car through an
+ELM327-compatible adapter; the default) and "bmw" (BMW-native diagnostics through a K+DCAN
+cable; declared but not implemented yet, so say so rather than improvising).
 
 Typical flow: list_adapters -> connect -> read_trouble_codes / read_freeze_frame /
 read_sensors / monitor_sensors -> disconnect. The ignition must be ON for the car to answer.
@@ -57,6 +62,12 @@ async def list_adapters() -> dict[str, Any]:
     return await _run(_session.list_adapters)
 
 
+@mcp.tool(annotations=READ)
+async def list_profiles() -> dict[str, Any]:
+    """List the connection profiles (generic OBD-II, BMW native), which adapter each needs, what each can and cannot reach, and whether it is implemented."""
+    return {"default": "generic", "profiles": [p.describe() for p in _profiles.PROFILES.values()]}
+
+
 @mcp.tool(annotations=STATE)
 async def connect(
     port: Annotated[
@@ -68,7 +79,8 @@ async def connect(
         ),
     ] = None,
     baudrate: Annotated[
-        int | None, Field(description="Serial baud rate. Omit to auto-detect (38400 and 9600 are tried first).")
+        int | None,
+        Field(description="Serial baud rate. Omit to auto-detect (115200, then 38400 and 9600, are tried first)."),
     ] = None,
     protocol: Annotated[
         str | None,
@@ -77,9 +89,13 @@ async def connect(
     timeout: Annotated[
         float, Field(description="Seconds to wait for the adapter during baud detection.", gt=0, le=10)
     ] = 0.5,
+    profile: Annotated[
+        str,
+        Field(description="Connection profile: 'generic' (standard OBD-II, any make) or 'bmw' (not implemented yet)."),
+    ] = "generic",
 ) -> dict[str, Any]:
     """Open the OBD-II adapter and connect to the car's ECU. Reports the detected protocol, adapter version and battery voltage. Ignition must be ON. Replaces any existing connection. Takes several seconds."""
-    return await _run(session.connect, port, baudrate, protocol, timeout)
+    return await _run(session.connect, port, baudrate, protocol, timeout, profile)
 
 
 @mcp.tool(annotations=STATE)

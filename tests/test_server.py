@@ -9,7 +9,7 @@ from mcp import Client, StdioServerParameters
 from obd_mcp.server import mcp
 
 EXPECTED_TOOLS = {
-    "list_adapters", "connect", "disconnect", "connection_status", "list_supported_sensors",
+    "list_adapters", "list_profiles", "connect", "disconnect", "connection_status", "list_supported_sensors",
     "read_sensors", "monitor_sensors", "read_trouble_codes", "read_freeze_frame",
     "read_readiness_monitors", "read_vehicle_info", "lookup_trouble_code", "clear_trouble_codes",
 }  # fmt: skip

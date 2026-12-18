@@ -186,3 +186,26 @@ def test_auto_port_ignores_builtin_serial_ports(monkeypatch):
     ports.append({"port": "COM7", "kind": "bluetooth"})
     with pytest.raises(ObdError, match="COM4, COM7"):
         ObdSession.resolve_port(None)
+
+
+def test_profiles(healthy):
+    from obd_mcp import profiles
+
+    assert profiles.get(None).name == "generic" and profiles.get("BMW").implemented is False
+    assert healthy.status()["profile"] == "generic"
+    assert "adapter_chip" not in healthy.status()  # the simulated ELM327 is not an STN chip
+    s = ObdSession()
+    with pytest.raises(ObdError, match="not implemented yet. No port was opened"):
+        s.connect("sim", profile="bmw")
+    assert s.status()["connected"] is False
+    with pytest.raises(ObdError, match="Unknown profile"):
+        s.connect("sim", profile="toyota")
+
+
+def test_baud_order_and_env(monkeypatch):
+    from obd.elm327 import ELM327
+
+    assert ELM327._TRY_BAUDS[0] == 115200
+    monkeypatch.setenv("OBD_MCP_BAUDRATE", "fast")
+    with pytest.raises(ObdError, match="OBD_MCP_BAUDRATE"):
+        ObdSession().connect("sim")
