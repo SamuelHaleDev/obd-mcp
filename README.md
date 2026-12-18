@@ -35,12 +35,22 @@ freeze frame and readiness state as they were just before the clear.
 
 Every result that comes from the simulator carries `"simulated": true`.
 
-## Install (Windows)
+## Install
+
+Needs Python 3.10 - 3.13 on the computer the adapter is plugged into. That rules out
+Windows 7: the last Python that runs on it is 3.8, and the MCP SDK needs 3.10 or newer.
+Windows 10 / 11, macOS and Linux are fine.
+
+```
+git clone https://github.com/SamuelHaleDev/obd-mcp.git
+```
+
+### Windows
 
 Needs Python 3.10 - 3.13. Developed and tested on 3.12; 3.14 is excluded only because it is untested with python-OBD's pinned dependencies.
 
 ```powershell
-cd C:\Users\wizar\source\repos\obd-mcp
+cd obd-mcp
 ```
 
 ```powershell
@@ -57,14 +67,28 @@ Run the tests (simulator only, about 20 seconds):
 .venv\Scripts\python -m pytest
 ```
 
+### macOS
+
+```
+cd obd-mcp
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
+.venv/bin/python -m pytest
+```
+
+A USB adapter appears as `/dev/cu.usbserial-XXXX`; `list_adapters` shows the exact name.
+macOS has had a built-in FTDI driver for years, so FTDI-based adapters normally need no
+driver install. This path has not been tested yet.
+
 ## Register with Claude
 
 ### Claude Code
 
 ```powershell
-claude mcp add --scope user obd -- "C:\Users\wizar\source\repos\obd-mcp\.venv\Scripts\python.exe" -m obd_mcp
+claude mcp add --scope user obd -- "C:\path\to\obd-mcp\.venv\Scripts\python.exe" -m obd_mcp
 ```
 
+Use the full path to the venv's Python (on macOS: `/path/to/obd-mcp/.venv/bin/python`).
 To make `connect` default to a port, add `-e OBD_MCP_PORT=COM5` (or `sim`) before the name.
 Check it with `claude mcp list`. In the desktop app's Code tab, start a new session after
 adding it.
@@ -77,7 +101,7 @@ Settings -> Developer -> Edit Config opens `claude_desktop_config.json`. Add:
 {
   "mcpServers": {
     "obd": {
-      "command": "C:\\Users\\wizar\\source\\repos\\obd-mcp\\.venv\\Scripts\\python.exe",
+      "command": "C:\\path\\to\\obd-mcp\\.venv\\Scripts\\python.exe",
       "args": ["-m", "obd_mcp"],
       "env": { "OBD_MCP_PORT": "sim" }
     }
